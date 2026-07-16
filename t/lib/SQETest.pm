@@ -9,7 +9,7 @@ use File::Spec;
 use File::Temp ();
 use FindBin;
 use IO::Socket::INET;
-use POSIX qw(setsid WNOHANG);
+use POSIX qw(setsid WNOHANG _exit);
 use Net::SNMP::QueryEngine::AnyEvent;
 
 my @children;
@@ -103,8 +103,10 @@ sub spawn
 		open STDIN,  "<",  "/dev/null" or die "reopen stdin: $!";
 		open STDOUT, ">",  $log        or die "reopen stdout to $log: $!";
 		open STDERR, ">&", \*STDOUT    or die "reopen stderr: $!";
-		exec @cmd;
-		die "exec @cmd: $!";
+		exec @cmd or do {
+			print STDERR "exec @cmd: $!\n";
+			_exit(127);
+		};
 	}
 	push @children, $pid;
 	return $pid;
@@ -182,6 +184,8 @@ sub slurp
 	local $/;
 	return scalar <$fh>;
 }
+
+$SIG{INT} = $SIG{TERM} = sub { exit 1 };
 
 END { reap($_) for @children }
 
