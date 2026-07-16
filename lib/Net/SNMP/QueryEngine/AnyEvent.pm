@@ -95,6 +95,11 @@ sub _disconnected
 			after => $self->{reconnect},
 			cb    => sub { $weak->_connect if $weak },
 		);
+	} else {
+		$self->{dead} = 1;
+		my $queue = $self->{queue};
+		$self->{queue} = [];
+		$self->_deliver($_->[0], 0, "not connected") for @$queue;
 	}
 }
 
@@ -133,7 +138,14 @@ sub cmd
 		# XXX "reset" a condvar so "wait" can be correctly called again
 		$self->{condvar} = AnyEvent->condvar;
 	}
-	if ($self->{connected}) {
+	if ($self->{dead}) {
+		weaken(my $weak = $self);
+		$self->{failfast}{$cid} = AnyEvent->timer(after => 0, cb => sub {
+			my $s = $weak or return;
+			delete $s->{failfast}{$cid};
+			$s->_deliver($cid, 0, "not connected");
+		});
+	} elsif ($self->{connected}) {
 		$self->{inflight}{$cid} = 1;
 		$self->{handle}->push_write($self->{mp}->pack(\@cmd));
 	} else {

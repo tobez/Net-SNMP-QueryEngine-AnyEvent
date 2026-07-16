@@ -109,6 +109,55 @@ $sqe->wait;
 is $queued_replies, 3, "all queued requests completed after reconnect";
 is_deeply \@events, ["connect"], "on_connect fired exactly once on reconnect";
 
+# reconnect => 0: one disconnect kills the object for good.
+undef $sqe;    # also exercises DESTROY with a live connection
+
+my @events0;
+my $sqe0 = Net::SNMP::QueryEngine::AnyEvent->new(
+	connect       => ["127.0.0.1", $t->{daemon_port}],
+	reconnect     => 0,
+	on_connect    => sub { push @events0, "connect" },
+	on_disconnect => sub {
+		my ($h, $why) = @_;
+		push @events0, "disconnect";
+		$h->get($host, $port, ["1.3.6.1.2.1.1.5.0"], sub {
+			my (undef, $ok, $r) = @_;
+			push @events0, "hookreq";
+			ok !$ok, "request issued from on_disconnect errors out";
+			is $r, "not connected", "queued request flushed with \"not connected\"";
+		});
+	},
+);
+
+$sqe0->get($host, $port, ["1.3.6.1.2.1.1.5.0"], sub {
+	my (undef, $ok, $r) = @_;
+	push @events0, "ok-reply";
+	ok $ok, "get succeeds before the daemon goes away";
+});
+$sqe0->setopt("127.0.0.1", $dead_port, { timeout => 10000, retries => 1 }, sub {});
+$sqe0->wait;
+
+$sqe0->get("127.0.0.1", $dead_port, ["1.3.6.1.2.1.1.5.0"], sub {
+	my (undef, $ok, $r) = @_;
+	push @events0, "inflight";
+	ok !$ok, "in-flight request errors out on disconnect (reconnect => 0)";
+	like $r, qr/^connection lost: /, "with the connection-lost error string";
+});
+$t->kill_daemon;
+$sqe0->wait;
+is_deeply \@events0, ["connect", "ok-reply", "disconnect", "inflight", "hookreq"],
+	"disconnect hook, then in-flight errors, then the queue flushed to errors";
+
+my $sync = 1;
+$sqe0->get($host, $port, ["1.3.6.1.2.1.1.5.0"], sub {
+	my (undef, $ok, $r) = @_;
+	ok !$ok, "request issued after death fails";
+	is $r, "not connected", "with the fail-fast error string";
+	ok !$sync, "fail-fast callback fired from the event loop, not from cmd";
+});
+$sync = 0;
+$sqe0->wait;
+
 close $mute;
 $t->stop;
 done_testing;
