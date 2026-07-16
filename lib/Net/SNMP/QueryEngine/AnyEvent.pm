@@ -4,7 +4,7 @@ use 5.006;
 use strict;
 use warnings;
 
-our $VERSION = '0.06';
+our $VERSION = 'v0.60.0';
 
 use AnyEvent::Handle;
 use base 'AnyEvent::Handle';
@@ -145,7 +145,7 @@ Net::SNMP::QueryEngine::AnyEvent - multiplexing SNMP query engine client using A
 
 =head1 VERSION
 
-Version 0.06
+Version v0.60.0
 
 =head1 SYNOPSIS
 
