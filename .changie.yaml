@@ -1,0 +1,35 @@
+changesDir: .changes
+unreleasedDir: unreleased
+headerPath: header.tpl.md
+changelogPath: CHANGELOG.md
+versionExt: md
+versionFormat: '## [{{.Version}}] - {{.Time.Format "2006-01-02"}}'
+kindFormat: '### {{.Kind}}'
+changeFormat: '- {{.Body}}'
+kinds:
+  - label: Added
+    auto: minor
+  - label: Changed
+    auto: minor
+  - label: Deprecated
+    auto: minor
+  - label: Removed
+    auto: minor
+  - label: Fixed
+    auto: patch
+  - label: Security
+    auto: patch
+newlines:
+  afterChangelogHeader: 1
+  afterChangelogVersion: 1
+  endOfVersion: 1
+  beforeKind: 1
+  afterKind: 1
+envPrefix: CHANGIE_
+replacements:
+  - path: lib/Net/SNMP/QueryEngine/AnyEvent.pm
+    find: "our \\$VERSION = '[^']+';"
+    replace: "our $$VERSION = '{{.Version}}';"
+  - path: lib/Net/SNMP/QueryEngine/AnyEvent.pm
+    find: "=head1 VERSION\n\nVersion \\S+"
+    replace: "=head1 VERSION\n\nVersion {{.Version}}"
