@@ -99,6 +99,7 @@ sub spawn
 	my $pid = fork;
 	die "fork: $!" unless defined $pid;
 	if (!$pid) {
+		$SIG{INT} = $SIG{TERM} = "DEFAULT";
 		setsid();
 		open STDIN,  "<",  "/dev/null" or die "reopen stdin: $!";
 		open STDOUT, ">",  $log        or die "reopen stdout to $log: $!";
