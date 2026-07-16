@@ -189,6 +189,15 @@ sub kill_daemon
 	@children = grep { $_ != $pid } @children;
 }
 
+sub restart_daemon
+{
+	my $self = shift;
+	$self->kill_daemon;
+	$self->{daemon_pid} = spawn("$self->{logdir}/daemon.log",
+		find_daemon(), "-q", "-p", $self->{daemon_port});
+	$self->wait_daemon_ready;
+}
+
 sub stop
 {
 	my $self = shift;

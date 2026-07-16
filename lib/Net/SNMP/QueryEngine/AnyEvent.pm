@@ -54,6 +54,7 @@ sub new
 sub _connect
 {
 	my $self = shift;
+	$self->{reconnect_timer} = undef;
 	weaken(my $weak = $self);
 	$self->{up} = Data::MessagePack::Stream->new;
 	$self->{handle} = AnyEvent::Handle->new(
@@ -87,6 +88,14 @@ sub _disconnected
 
 	$self->_deliver($_, 0, "connection lost: $reason")
 		for sort { $a <=> $b } keys %{$self->{inflight}};
+
+	if ($self->{reconnect} > 0) {
+		weaken(my $weak = $self);
+		$self->{reconnect_timer} = AnyEvent->timer(
+			after => $self->{reconnect},
+			cb    => sub { $weak->_connect if $weak },
+		);
+	}
 }
 
 sub _flush_queue
@@ -173,6 +182,7 @@ sub _deliver
 sub DESTROY
 {
 	my $self = shift;
+	$self->{reconnect_timer} = undef;
 	$self->{handle}->destroy if $self->{handle};
 }
 

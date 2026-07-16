@@ -80,6 +80,35 @@ like $events[0], qr/^disconnect: /, "on_disconnect fired with a reason";
 is $events[1], "reply", "on_disconnect fired before the in-flight request errored";
 is $when_done_fired, 1, "when_done fired when its last outstanding request errored";
 
+# Requests issued while down are queued: their callbacks must not fire,
+# and failed reconnect attempts must not re-fire on_disconnect.
+@events = ();
+my $queued_replies = 0;
+for my $i (1 .. 3) {
+	$sqe->get($host, $port, ["1.3.6.1.2.1.1.5.0"], sub {
+		my ($h, $ok, $r) = @_;
+		$queued_replies++;
+		ok $ok, "queued request $i completed after reconnect";
+		is $r->[0][1], "meow.example.net",
+			"on_connect re-established options before queued request $i ran";
+	});
+}
+
+my $cv = AnyEvent->condvar;
+my $tick = AnyEvent->timer(after => 1, cb => sub { $cv->send });
+$cv->recv;
+is $queued_replies, 0, "requests issued while down did not fire";
+is_deeply \@events, [], "no hooks fired while the daemon stayed down";
+
+# After the daemon returns: on_connect first (its setopt re-establishes
+# the community on the freshly restarted daemon), then the queue, FIFO.
+# If the flush ran first, the gets would see the daemon default
+# community "public" and return "public.example.net".
+$t->restart_daemon;
+$sqe->wait;
+is $queued_replies, 3, "all queued requests completed after reconnect";
+is_deeply \@events, ["connect"], "on_connect fired exactly once on reconnect";
+
 close $mute;
 $t->stop;
 done_testing;
