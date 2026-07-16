@@ -1,0 +1,85 @@
+#!perl
+# ABOUTME: Live functional tests of connection-loss handling: disconnect hooks,
+# ABOUTME: erroring out in-flight requests, queueing while down, and reconnect.
+
+use strict;
+use warnings;
+
+use FindBin;
+use lib "$FindBin::Bin/lib";
+
+use AnyEvent;
+use IO::Socket::INET;
+use Test::More;
+use Net::SNMP::QueryEngine::AnyEvent;
+use SQETest;
+
+my $reason = SQETest::skip_reason();
+plan skip_all => $reason if $reason;
+
+# A hung event loop is the natural failure mode of reconnect bugs;
+# turn hangs into test failures.
+$SIG{ALRM} = sub { die "test timed out" };
+alarm 120;
+
+my $t = SQETest->start;
+my ($host, $port) = ($t->{agent_host}, $t->{agent_port});
+
+my @events;
+my $sqe = Net::SNMP::QueryEngine::AnyEvent->new(
+	connect       => ["127.0.0.1", $t->{daemon_port}],
+	reconnect     => 0.3,
+	on_connect    => sub {
+		my ($h) = @_;
+		push @events, "connect";
+		$h->setopt($host, $port, { community => "meow" }, sub {});
+	},
+	on_disconnect => sub { push @events, "disconnect: $_[1]" },
+);
+
+# on_connect fires on the initial connection, and requests it issues
+# are sent before requests queued while connecting: the get below is
+# issued first but must be answered under the hook's community.
+$sqe->get($host, $port, ["1.3.6.1.2.1.1.5.0"], sub {
+	my ($h, $ok, $r) = @_;
+	push @events, "reply";
+	ok $ok, "get over the initial connection succeeds";
+	is $r->[0][1], "meow.example.net",
+		"setopt issued from on_connect was sent before the queued request";
+});
+$sqe->wait;
+is_deeply \@events, ["connect", "reply"], "on_connect fired before the first reply";
+
+# In-flight requests error out when the daemon goes away.  A request
+# towards a bound-but-mute UDP port with a long timeout is reliably
+# still unanswered when we kill the daemon.
+my $mute = IO::Socket::INET->new(
+	LocalAddr => "127.0.0.1",
+	LocalPort => 0,
+	Proto     => "udp",
+) or die "cannot bind mute UDP socket: $!";
+my $dead_port = $mute->sockport;
+
+$sqe->setopt("127.0.0.1", $dead_port, { timeout => 10000, retries => 1 }, sub {});
+$sqe->wait;
+
+my $when_done_fired = 0;
+$sqe->when_done("127.0.0.1", $dead_port, sub { $when_done_fired++ });
+
+@events = ();
+$sqe->get("127.0.0.1", $dead_port, ["1.3.6.1.2.1.1.5.0"], sub {
+	my ($h, $ok, $r) = @_;
+	push @events, "reply";
+	ok !$ok, "in-flight request errors out on disconnect";
+	like $r, qr/^connection lost: /, "error text carries the disconnect reason";
+});
+$t->kill_daemon;
+$sqe->wait;
+is scalar @events, 2, "only the disconnect hook and the in-flight callback fired";
+like $events[0], qr/^disconnect: /, "on_disconnect fired with a reason";
+is $events[1], "reply", "on_disconnect fired before the in-flight request errored";
+is $when_done_fired, 1, "when_done fired when its last outstanding request errored";
+
+close $mute;
+$t->stop;
+done_testing;

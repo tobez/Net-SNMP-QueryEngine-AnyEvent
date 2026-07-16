@@ -26,17 +26,26 @@ sub read_handle;
 sub new
 {
 	my ($class, %args) = @_;
+	my %known = map { $_ => 1 } qw(connect reconnect on_connect on_disconnect);
 	for my $k (keys %args) {
 		Carp::croak("unknown constructor argument \"$k\"")
-			unless $k eq "connect";
+			unless $known{$k};
 	}
 	my $self = bless {
-		connect => $args{connect} || ["127.0.0.1", 7667],
-		condvar => AnyEvent->condvar,
-		pending => 0,
-		mp      => Data::MessagePack->new->prefer_integer,
-		cid     => int rand 1000000,
-		cb      => {},
+		connect       => $args{connect} || ["127.0.0.1", 7667],
+		reconnect     => defined $args{reconnect} ? $args{reconnect} : 1,
+		on_connect    => $args{on_connect},
+		on_disconnect => $args{on_disconnect},
+		condvar   => AnyEvent->condvar,
+		pending   => 0,
+		mp        => Data::MessagePack->new->prefer_integer,
+		cid       => int rand 1000000,
+		cb        => {},
+		inflight  => {},
+		queue     => [],
+		connected => 0,
+		down      => 0,
+		dead      => 0,
 	}, $class;
 	$self->_connect;
 	return $self;
@@ -48,9 +57,47 @@ sub _connect
 	weaken(my $weak = $self);
 	$self->{up} = Data::MessagePack::Stream->new;
 	$self->{handle} = AnyEvent::Handle->new(
-		connect => $self->{connect},
-		on_read => sub { $weak->read_handler($_[0]) if $weak },
+		connect          => $self->{connect},
+		on_connect       => sub {
+			my $s = $weak or return;
+			$s->{connected} = 1;
+			$s->{down} = 0;
+			$s->{on_connect}->($s) if $s->{on_connect};
+			$s->_flush_queue;
+		},
+		on_connect_error => sub { $weak->_disconnected($_[0], $_[1]) if $weak },
+		on_error         => sub { $weak->_disconnected($_[0], $_[2]) if $weak },
+		on_eof           => sub { $weak->_disconnected($_[0], "connection closed") if $weak },
+		on_read          => sub { $weak->read_handler($_[0]) if $weak },
 	);
+}
+
+sub _disconnected
+{
+	my ($self, $h, $reason) = @_;
+	return unless $self->{handle} && $h == $self->{handle};
+	$self->{handle}->destroy;
+	$self->{handle} = undef;
+	$self->{connected} = 0;
+
+	if (!$self->{down}) {
+		$self->{down} = 1;
+		$self->{on_disconnect}->($self, $reason) if $self->{on_disconnect};
+	}
+
+	$self->_deliver($_, 0, "connection lost: $reason")
+		for sort { $a <=> $b } keys %{$self->{inflight}};
+}
+
+sub _flush_queue
+{
+	my $self = shift;
+	my $queue = $self->{queue};
+	$self->{queue} = [];
+	for my $q (@$queue) {
+		$self->{inflight}{$q->[0]} = 1;
+		$self->{handle}->push_write($q->[1]);
+	}
 }
 
 sub when_done
@@ -70,13 +117,19 @@ sub wait
 sub cmd
 {
 	my ($self, $cb, @cmd) = @_;
-	$self->{cb}{$cmd[1]} = $cb;
+	my $cid = $cmd[1];
+	$self->{cb}{$cid} = $cb;
 	$self->{pending}++;
 	if ($self->{pending} == 1 && $self->{condvar}->ready) {
 		# XXX "reset" a condvar so "wait" can be correctly called again
 		$self->{condvar} = AnyEvent->condvar;
 	}
-	$self->{handle}->push_write($self->{mp}->pack(\@cmd));
+	if ($self->{connected}) {
+		$self->{inflight}{$cid} = 1;
+		$self->{handle}->push_write($self->{mp}->pack(\@cmd));
+	} else {
+		push @{$self->{queue}}, [$cid, $self->{mp}->pack(\@cmd)];
+	}
 }
 
 sub read_handler
@@ -100,6 +153,7 @@ sub _deliver
 {
 	my ($self, $cid, $ok, $result) = @_;
 	my $cb = delete $self->{cb}{$cid} or return;
+	delete $self->{inflight}{$cid};
 	$cb->($self, $ok, $result);
 
 	my $hp = delete $self->{cid2hp}{$cid};
