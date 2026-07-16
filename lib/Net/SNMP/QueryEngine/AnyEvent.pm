@@ -6,10 +6,12 @@ use warnings;
 
 our $VERSION = 'v1.0.0';
 
+use AnyEvent;
 use AnyEvent::Handle;
-use base 'AnyEvent::Handle';
+use Carp ();
 use Data::MessagePack;
 use Data::MessagePack::Stream;
+use Scalar::Util qw(weaken);
 
 use constant RT_SETOPT    => 1;
 use constant RT_INFO      => 3;
@@ -23,90 +25,117 @@ sub read_handle;
 
 sub new
 {
-	my $class_or_ref = shift;
-	my %args = (connect => ["127.0.0.1", 7667], @_, on_read => \&read_handler);
-	my $self = $class_or_ref->SUPER::new(%args);
-	$self->{sqe}{condvar} = AnyEvent->condvar;
-	$self->{sqe}{pending} = 0;
-	$self->{sqe}{mp} = Data::MessagePack->new->prefer_integer;
-	$self->{sqe}{up} = Data::MessagePack::Stream->new;
-	$self->{sqe}{cid} = int rand 1000000;
-	$self->{sqe}{cb} = {};
+	my ($class, %args) = @_;
+	for my $k (keys %args) {
+		Carp::croak("unknown constructor argument \"$k\"")
+			unless $k eq "connect";
+	}
+	my $self = bless {
+		connect => $args{connect} || ["127.0.0.1", 7667],
+		condvar => AnyEvent->condvar,
+		pending => 0,
+		mp      => Data::MessagePack->new->prefer_integer,
+		cid     => int rand 1000000,
+		cb      => {},
+	}, $class;
+	$self->_connect;
 	return $self;
+}
+
+sub _connect
+{
+	my $self = shift;
+	weaken(my $weak = $self);
+	$self->{up} = Data::MessagePack::Stream->new;
+	$self->{handle} = AnyEvent::Handle->new(
+		connect => $self->{connect},
+		on_read => sub { $weak->read_handler($_[0]) if $weak },
+	);
 }
 
 sub when_done
 {
 	my ($self, $host, $port, $cb) = @_;
 	my $hp = "$host:$port";
-	$self->{sqe}{hpcb}{$hp} = $cb;
+	$self->{hpcb}{$hp} = $cb;
 }
 
 sub wait
 {
 	my $self = shift;
-	return unless $self->{sqe}{pending};
-	$self->{sqe}{condvar}->recv;
+	return unless $self->{pending};
+	$self->{condvar}->recv;
 }
 
 sub cmd
 {
 	my ($self, $cb, @cmd) = @_;
-	$self->{sqe}{cb}{$self->{sqe}{cid}} = $cb;
-	$self->{sqe}{pending}++;
-	if ($self->{sqe}{pending} == 1 && $self->{sqe}{condvar}->ready) {
+	$self->{cb}{$cmd[1]} = $cb;
+	$self->{pending}++;
+	if ($self->{pending} == 1 && $self->{condvar}->ready) {
 		# XXX "reset" a condvar so "wait" can be correctly called again
-		$self->{sqe}{condvar} = AnyEvent->condvar;
+		$self->{condvar} = AnyEvent->condvar;
 	}
-	$self->push_write($self->{sqe}{mp}->pack(\@cmd));
+	$self->{handle}->push_write($self->{mp}->pack(\@cmd));
 }
 
 sub read_handler
 {
-	my $self = shift;
+	my ($self, $h) = @_;
 
-	$self->{sqe}{up}->feed($self->{rbuf});
-	$self->{rbuf} = "";
+	$self->{up}->feed($h->{rbuf});
+	$h->{rbuf} = "";
 
-	while ($self->{sqe}{up}->next) {
-		my $data = $self->{sqe}{up}->data;
+	while ($self->{up}->next) {
+		my $data = $self->{up}->data;
 
-		if (ref($data) ne "ARRAY" || @$data < 3 || !$self->{sqe}{cb}{$data->[1]}) {
+		if (ref($data) ne "ARRAY" || @$data < 3 || !$self->{cb}{$data->[1]}) {
 		} else {
-			my $cid = $data->[1];
-			$self->{sqe}{cb}{$cid}->($self, $data->[0] & RT_REPLY, $data->[2]);
-			delete $self->{sqe}{cb}{$cid};
-
-			my $hp = delete $self->{sqe}{cid2hp}{$cid};
-			if ($hp && $self->{sqe}{hp}{$hp}) {
-				$self->{sqe}{hp}{$hp}--;
-				if ($self->{sqe}{hp}{$hp} <= 0) {
-					$self->{sqe}{hpcb}{$hp}->($self) if $self->{sqe}{hpcb}{$hp};
-				}
-			}
-
-			$self->{sqe}{pending}--;
-			if ($self->{sqe}{pending} <= 0) {
-				$self->{sqe}{condvar}->send;
-			}
+			$self->_deliver($data->[1], $data->[0] & RT_REPLY, $data->[2]);
 		}
 	}
+}
+
+sub _deliver
+{
+	my ($self, $cid, $ok, $result) = @_;
+	my $cb = delete $self->{cb}{$cid} or return;
+	$cb->($self, $ok, $result);
+
+	my $hp = delete $self->{cid2hp}{$cid};
+	if ($hp && $self->{hp}{$hp}) {
+		$self->{hp}{$hp}--;
+		if ($self->{hp}{$hp} <= 0) {
+			$self->{hpcb}{$hp}->($self) if $self->{hpcb}{$hp};
+		}
+	}
+
+	$self->{pending}--;
+	if ($self->{pending} <= 0) {
+		$self->{condvar}->send;
+	}
+}
+
+sub DESTROY
+{
+	my $self = shift;
+	$self->{handle}->destroy if $self->{handle};
 }
 
 sub setopt
 {
 	my ($self, $host, $port, $opts, $cb) = @_;
-	$self->cmd($cb, RT_SETOPT, ++$self->{sqe}{cid}, $host, $port, $opts);
+	$self->cmd($cb, RT_SETOPT, ++$self->{cid}, $host, $port, $opts);
 }
 
 sub get
 {
 	my ($self, $host, $port, $oids, $cb) = @_;
 
-	my $cid = ++$self->{sqe}{cid};
+	my $cid = ++$self->{cid};
 	my $hp = "$host:$port";
-	$self->{sqe}{hp}{$hp}++;
-	$self->{sqe}{cid2hp}{$cid} = $hp;
+	$self->{hp}{$hp}++;
+	$self->{cid2hp}{$cid} = $hp;
 
 	$self->cmd($cb, RT_GET, $cid, $host, $port, $oids);
 }
@@ -115,10 +144,10 @@ sub gettable
 {
 	my ($self, $host, $port, $oid, $max_rep, $cb) = @_;
 
-	my $cid = ++$self->{sqe}{cid};
+	my $cid = ++$self->{cid};
 	my $hp = "$host:$port";
-	$self->{sqe}{hp}{$hp}++;
-	$self->{sqe}{cid2hp}{$cid} = $hp;
+	$self->{hp}{$hp}++;
+	$self->{cid2hp}{$cid} = $hp;
 
 	if ($cb) {
 		$self->cmd($cb, RT_GETTABLE, $cid, $host, $port, $oid, $max_rep);
@@ -130,13 +159,13 @@ sub gettable
 sub info
 {
 	my ($self, $cb) = @_;
-	$self->cmd($cb, RT_INFO, ++$self->{sqe}{cid});
+	$self->cmd($cb, RT_INFO, ++$self->{cid});
 }
 
 sub dest_info
 {
 	my ($self, $cb, $host, $port) = @_;
-	$self->cmd($cb, RT_DEST_INFO, ++$self->{sqe}{cid}, $host, $port);
+	$self->cmd($cb, RT_DEST_INFO, ++$self->{cid}, $host, $port);
 }
 
 =head1 NAME
