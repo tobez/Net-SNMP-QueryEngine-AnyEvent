@@ -101,9 +101,12 @@ sub spawn
 	if (!$pid) {
 		$SIG{INT} = $SIG{TERM} = "DEFAULT";
 		setsid();
-		open STDIN,  "<",  "/dev/null" or die "reopen stdin: $!";
-		open STDOUT, ">",  $log        or die "reopen stdout to $log: $!";
-		open STDERR, ">&", \*STDOUT    or die "reopen stderr: $!";
+		open STDIN, "<", "/dev/null"
+			or do { print STDERR "reopen stdin: $!\n"; _exit(127) };
+		open STDOUT, ">", $log
+			or do { print STDERR "reopen stdout to $log: $!\n"; _exit(127) };
+		open STDERR, ">&", \*STDOUT
+			or do { print STDERR "reopen stderr: $!\n"; _exit(127) };
 		exec @cmd or do {
 			print STDERR "exec @cmd: $!\n";
 			_exit(127);
