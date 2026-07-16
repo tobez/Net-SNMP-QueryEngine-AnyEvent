@@ -285,13 +285,42 @@ a multiplexing SNMP query engine.
 
 =head2 new
 
-Constructor.  Takes the same arguments as the constructor of
-the base class, AnyEvent::Handle::new,
-but always overrides "on_read" callback.
+Constructor.
 
-By default, connects to snmp-query-engine listening on
-localhost, port 7667.  Override this by specifying
-a "connect" argument.
+    Net::SNMP::QueryEngine::AnyEvent->new(
+        connect       => ["127.0.0.1", 7667],
+        reconnect     => 1,
+        on_connect    => sub { my ($sqe) = @_; ... },
+        on_disconnect => sub { my ($sqe, $reason) = @_; ... },
+    );
+
+All arguments are optional.  By default, connects to
+snmp-query-engine listening on localhost, port 7667;
+override this by specifying a "connect" argument.
+
+"reconnect" is the number of seconds, possibly fractional,
+between reconnection attempts after the connection to the
+daemon is lost or cannot be established; it defaults to 1.  Requests issued while the
+connection is down are queued and sent, in order, once the
+connection is re-established.  Requests that were already sent
+but not yet answered when the connection was lost fail: their
+callbacks are called with a false $ok and "connection lost: ..."
+as the result.
+
+When "reconnect" is 0, the client does not reconnect.  After
+the first disconnect every request, queued or new, fails with
+a false $ok and "not connected" as the result.
+
+"on_connect" is called with the client object as its only
+argument every time a connection to the daemon is established,
+including the first one.  Requests issued from this callback
+are sent before any queued requests, which makes it the right
+place to re-establish per-destination options with setopt().
+
+"on_disconnect" is called with the client object and the
+disconnect reason whenever the connection to the daemon is
+lost.  It is called before the callbacks of the requests that
+fail due to the disconnect.
 
 =head2 when_done
 
