@@ -106,9 +106,8 @@ sub _disconnected
 sub _flush_queue
 {
 	my $self = shift;
-	my $queue = $self->{queue};
-	$self->{queue} = [];
-	for my $q (@$queue) {
+	while ($self->{connected} && @{$self->{queue}}) {
+		my $q = shift @{$self->{queue}};
 		$self->{inflight}{$q->[0]} = 1;
 		$self->{handle}->push_write($q->[1]);
 	}
