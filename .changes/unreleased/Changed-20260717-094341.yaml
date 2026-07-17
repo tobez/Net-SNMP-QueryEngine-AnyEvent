@@ -1,0 +1,3 @@
+kind: Changed
+body: Reconnect automatically when the connection to the daemon is lost
+time: 2026-07-17T09:43:41.354779+02:00
