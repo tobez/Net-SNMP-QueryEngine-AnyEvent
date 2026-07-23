@@ -361,6 +361,24 @@ Performs info request.
 
 Performs dest_info request.
 
+=head1 USING WITH YOUR OWN EVENT LOOP
+
+The wait() method is an optional convenience.  All callbacks are
+driven by the event loop itself, so a program which manages its own
+events never needs to call it: block on a condvar of your own and
+send it from a callback:
+
+    my $cv = AnyEvent->condvar;
+    my $sqe = Net::SNMP::QueryEngine::AnyEvent->new;
+
+    $sqe->gettable("127.0.0.1", 161, "1.3.6.1.2.1.2.2", sub {
+      my ($h, $ok, $r) = @_;
+      ...
+    });
+    $sqe->when_done("127.0.0.1", 161, sub { $cv->send });
+
+    $cv->recv;
+
 =head1 AUTHOR
 
 Anton Berezin, C<< <tobez at tobez.org> >>
