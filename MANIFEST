@@ -27,6 +27,7 @@ t/12-live-info.t
 t/13-live-whendone.t
 t/14-live-error.t
 t/15-live-reconnect.t
+t/16-connect-failure.t
 t/data/meow.snmprec
 t/data/public.snmprec
 t/lib/SQETest.pm
