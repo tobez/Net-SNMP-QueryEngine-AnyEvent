@@ -120,20 +120,7 @@ sub wait_ready
 {
 	my $self = shift;
 
-	my $deadline = time + 10;
-	my $conn;
-	while (time < $deadline) {
-		$conn = IO::Socket::INET->new(
-			PeerAddr => "127.0.0.1",
-			PeerPort => $self->{daemon_port},
-			Proto    => "tcp");
-		last if $conn;
-		select undef, undef, undef, 0.1;
-	}
-	die "snmp-query-engine did not start on port $self->{daemon_port}:\n"
-		. slurp("$self->{logdir}/daemon.log")
-		unless $conn;
-	close $conn;
+	$self->wait_daemon_ready;
 
 	# The first uvx run may download packages, hence the long deadline.
 	# timeout/retries are per destination/client options, so this only
@@ -142,7 +129,7 @@ sub wait_ready
 	$sqe->setopt($self->{agent_host}, $self->{agent_port},
 		{ timeout => 300, retries => 1 }, sub {});
 	$sqe->wait;
-	$deadline = time + 60;
+	my $deadline = time + 60;
 	my $answered;
 	while (time < $deadline && !$answered) {
 		$sqe->get($self->{agent_host}, $self->{agent_port},
@@ -155,6 +142,60 @@ sub wait_ready
 	die "snmpsim did not answer on $self->{agent_host}:$self->{agent_port}:\n"
 		. slurp("$self->{logdir}/snmpsim.log")
 		unless $answered;
+}
+
+sub wait_daemon_ready
+{
+	my $self = shift;
+
+	my $deadline = time + 10;
+	my $conn;
+	while (time < $deadline) {
+		die "snmp-query-engine died during startup:\n"
+			. slurp("$self->{logdir}/daemon.log")
+			unless $self->daemon_alive;
+		$conn = IO::Socket::INET->new(
+			PeerAddr => "127.0.0.1",
+			PeerPort => $self->{daemon_port},
+			Proto    => "tcp");
+		last if $conn;
+		select undef, undef, undef, 0.1;
+	}
+	die "snmp-query-engine did not start on port $self->{daemon_port}:\n"
+		. slurp("$self->{logdir}/daemon.log")
+		unless $conn;
+	close $conn;
+	die "port $self->{daemon_port} answers but snmp-query-engine is dead"
+		. " (foreign listener on the port?):\n"
+		. slurp("$self->{logdir}/daemon.log")
+		unless $self->daemon_alive;
+}
+
+sub daemon_alive
+{
+	my $self = shift;
+	my $pid = $self->{daemon_pid} or return 0;
+	return 1 unless waitpid($pid, WNOHANG) > 0;
+	@children = grep { $_ != $pid } @children;
+	delete $self->{daemon_pid};
+	return 0;
+}
+
+sub kill_daemon
+{
+	my $self = shift;
+	my $pid = delete $self->{daemon_pid} or return;
+	reap($pid);
+	@children = grep { $_ != $pid } @children;
+}
+
+sub restart_daemon
+{
+	my $self = shift;
+	$self->kill_daemon;
+	$self->{daemon_pid} = spawn("$self->{logdir}/daemon.log",
+		find_daemon(), "-q", "-p", $self->{daemon_port});
+	$self->wait_daemon_ready;
 }
 
 sub stop
