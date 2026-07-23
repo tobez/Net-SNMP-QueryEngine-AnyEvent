@@ -1,6 +1,6 @@
 #!perl
-# ABOUTME: Live functional tests of setopt() and get() against a real
-# ABOUTME: snmp-query-engine daemon querying a snmpsim agent.
+# ABOUTME: Live functional tests of setopt(), getopt() and get() against a
+# ABOUTME: real snmp-query-engine daemon querying a snmpsim agent.
 
 use strict;
 use warnings;
@@ -23,6 +23,14 @@ $sqe->setopt($host, $port, { community => "public" }, sub {
 	ok $ok, "setopt succeeds";
 	is ref $r, "HASH", "setopt reply is the option map";
 	is $r->{community}, "public", "community round-trips";
+});
+$sqe->wait;
+
+$sqe->getopt($host, $port, sub {
+	my ($h, $ok, $r) = @_;
+	ok $ok, "getopt succeeds";
+	is ref $r, "HASH", "getopt reply is the option map";
+	is $r->{community}, "public", "getopt returns the community set by setopt";
 });
 $sqe->wait;
 

@@ -14,14 +14,13 @@ use Data::MessagePack::Stream;
 use Scalar::Util qw(weaken);
 
 use constant RT_SETOPT    => 1;
+use constant RT_GETOPT    => 2;
 use constant RT_INFO      => 3;
 use constant RT_GET       => 4;
 use constant RT_GETTABLE  => 5;
 use constant RT_DEST_INFO => 6;
 use constant RT_REPLY    => 0x10;
 use constant RT_ERROR    => 0x20;
-
-sub read_handle;
 
 sub new
 {
@@ -201,6 +200,12 @@ sub setopt
 {
 	my ($self, $host, $port, $opts, $cb) = @_;
 	$self->cmd($cb, RT_SETOPT, ++$self->{cid}, $host, $port, $opts);
+}
+
+sub getopt
+{
+	my ($self, $host, $port, $cb) = @_;
+	$self->cmd($cb, RT_GETOPT, ++$self->{cid}, $host, $port);
 }
 
 sub get
