@@ -21,8 +21,6 @@ use constant RT_DEST_INFO => 6;
 use constant RT_REPLY    => 0x10;
 use constant RT_ERROR    => 0x20;
 
-sub read_handle;
-
 sub new
 {
 	my ($class, %args) = @_;
