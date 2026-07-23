@@ -7,6 +7,9 @@ on:
     branches: [master]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     strategy:
@@ -32,7 +35,7 @@ jobs:
         with:
           perl-version: ${{ matrix.perl }}
           install-modules-with: cpanm
-          install-modules: AnyEvent Data::MessagePack Data::MessagePack::Stream Test::Pod Test::Pod::Coverage Test::CheckManifest
+          install-modules: Module::Install AnyEvent Data::MessagePack Data::MessagePack::Stream Test::Pod Test::Pod::Coverage Test::CheckManifest
       - uses: astral-sh/setup-uv@v8.3.2
       - name: Configure and build
         env:

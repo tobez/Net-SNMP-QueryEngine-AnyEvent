@@ -6,17 +6,20 @@ on:
   push:
     tags: ['v*']
 
+permissions:
+  contents: read
+
 jobs:
   pause:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: shogo82148/actions-setup-perl@v1
         with:
           perl-version: latest
           install-modules-with: cpanm
-          install-modules: AnyEvent Data::MessagePack Data::MessagePack::Stream CPAN::Uploader
+          install-modules: Module::Install AnyEvent Data::MessagePack Data::MessagePack::Stream CPAN::Uploader
       - name: Build dist tarball
         env:
           PERL_USE_UNSAFE_INC: "1"
