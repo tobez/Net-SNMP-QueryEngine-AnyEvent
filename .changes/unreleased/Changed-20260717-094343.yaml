@@ -1,3 +1,0 @@
-kind: Changed
-body: Constructor no longer accepts AnyEvent::Handle passthrough arguments
-time: 2026-07-17T09:43:43.389434+02:00
