@@ -14,3 +14,4 @@ pm_to_blib
 ^snmp-query-engine/
 ^\.gitignore$
 ^\.github/
+^local/
