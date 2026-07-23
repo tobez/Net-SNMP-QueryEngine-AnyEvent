@@ -1,0 +1,57 @@
+# ABOUTME: GitHub Actions CI: full test suite, including the live daemon tests,
+# ABOUTME: across several Perl versions against a freshly built snmp-query-engine.
+name: test
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        perl: ["5.16", "5.26", "5.36", "latest"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: tobez/snmp-query-engine
+          path: snmp-query-engine
+      - name: Install daemon build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libjudy-dev libssl-dev \
+            $(apt-cache -q0 show libmsgpack-c-dev >/dev/null 2>&1 && echo libmsgpack-c-dev || echo libmsgpack-dev)
+      - name: Build the daemon
+        run: make -C snmp-query-engine snmp-query-engine
+      - uses: shogo82148/actions-setup-perl@v1
+        with:
+          perl-version: ${{ matrix.perl }}
+          install-modules-with: cpanm
+          install-modules: Module::Install AnyEvent Data::MessagePack Data::MessagePack::Stream Test::Pod Test::Pod::Coverage Test::CheckManifest
+      - uses: astral-sh/setup-uv@v8.3.2
+      - name: Configure and build
+        env:
+          PERL_USE_UNSAFE_INC: "1"
+          PERL_MM_USE_DEFAULT: "1"
+        run: |
+          perl Makefile.PL
+          make
+      - name: Test
+        env:
+          RELEASE_TESTING: "1"
+          SQE_BINARY: ${{ github.workspace }}/snmp-query-engine/snmp-query-engine
+        run: |
+          set -o pipefail
+          make test 2>&1 | tee "$RUNNER_TEMP/test.log"
+          if grep -Eiq 'skipped:|# skip' "$RUNNER_TEMP/test.log"; then
+            echo "::error::skipped tests detected - the live tier and author tests must actually run"
+            exit 1
+          fi

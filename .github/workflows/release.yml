@@ -1,0 +1,39 @@
+# ABOUTME: Release workflow: on v* tag push, builds the CPAN dist tarball and
+# ABOUTME: uploads it to PAUSE via CPAN::Uploader.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  pause:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shogo82148/actions-setup-perl@v1
+        with:
+          perl-version: latest
+          install-modules-with: cpanm
+          install-modules: Module::Install AnyEvent Data::MessagePack Data::MessagePack::Stream CPAN::Uploader
+      - name: Build dist tarball
+        env:
+          PERL_USE_UNSAFE_INC: "1"
+          PERL_MM_USE_DEFAULT: "1"
+        run: |
+          perl Makefile.PL
+          make dist
+          ls -l Net-SNMP-QueryEngine-AnyEvent-*.tar.gz
+      - name: Upload to PAUSE
+        env:
+          PAUSE_USERNAME: ${{ secrets.PAUSE_USERNAME }}
+          PAUSE_PASSWORD: ${{ secrets.PAUSE_PASSWORD }}
+        run: |
+          umask 077
+          printf 'user %s\npassword %s\n' "$PAUSE_USERNAME" "$PAUSE_PASSWORD" > ~/.pause
+          cpan-upload Net-SNMP-QueryEngine-AnyEvent-*.tar.gz
+          rm -f ~/.pause
