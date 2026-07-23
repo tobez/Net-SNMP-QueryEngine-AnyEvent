@@ -405,7 +405,7 @@ This work is in part sponsored by Telia Denmark.
 
 =head1 LICENSE AND COPYRIGHT
 
-Copyright (c) 2012-2015, Anton Berezin "<tobez@tobez.org>". All rights
+Copyright (c) 2012-2026, Anton Berezin "<tobez@tobez.org>". All rights
 reserved.
 
 Redistribution and use in source and binary forms, with or without
