@@ -367,9 +367,8 @@ Anton Berezin, C<< <tobez at tobez.org> >>
 
 =head1 BUGS
 
-Please report any bugs or feature requests to C<bug-net-snmp-queryengine-anyevent at rt.cpan.org>, or through
-the web interface at L<http://rt.cpan.org/NoAuth/ReportBug.html?Queue=Net-SNMP-QueryEngine-AnyEvent>.  I will be notified, and then you'll
-automatically be notified of progress on your bug as I make changes.
+Please report any bugs or feature requests via the GitHub issue tracker
+at L<https://github.com/tobez/Net-SNMP-QueryEngine-AnyEvent/issues>.
 
 
 =head1 SEE ALSO
@@ -389,21 +388,13 @@ You can also look for information at:
 
 =over 4
 
-=item * RT: CPAN's request tracker (report bugs here)
+=item * GitHub: source code and issue tracker
 
-L<http://rt.cpan.org/NoAuth/Bugs.html?Dist=Net-SNMP-QueryEngine-AnyEvent>
+L<https://github.com/tobez/Net-SNMP-QueryEngine-AnyEvent>
 
-=item * AnnoCPAN: Annotated CPAN documentation
+=item * MetaCPAN
 
-L<http://annocpan.org/dist/Net-SNMP-QueryEngine-AnyEvent>
-
-=item * CPAN Ratings
-
-L<http://cpanratings.perl.org/d/Net-SNMP-QueryEngine-AnyEvent>
-
-=item * Search CPAN
-
-L<http://search.cpan.org/dist/Net-SNMP-QueryEngine-AnyEvent/>
+L<https://metacpan.org/dist/Net-SNMP-QueryEngine-AnyEvent>
 
 =back
 
